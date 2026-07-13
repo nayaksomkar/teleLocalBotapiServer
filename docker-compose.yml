@@ -1,0 +1,48 @@
+services:
+  bot-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: telebotapi-server
+    restart: unless-stopped
+    ports:
+      - "${TG_PORT:-8081}:8081"
+    environment:
+      - TG_API_ID=${TG_API_ID:?TG_API_ID is required — get at https://core.telegram.org/api/obtaining_api_id}
+      - TG_API_HASH=${TG_API_HASH:?TG_API_HASH is required — get at https://core.telegram.org/api/obtaining_api_id}
+      - TG_PORT=${TG_PORT:-8081}
+      - TG_LOCAL=${TG_LOCAL:-true}
+      - TG_DIR=/data
+    volumes:
+      - bot-api-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/${TG_PORT:-8081}"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  management:
+    image: python:3.11-slim
+    container_name: telebotapi-mgmt
+    restart: unless-stopped
+    ports:
+      - "${MGMT_PORT:-8080}:8080"
+    environment:
+      - BOT_API_URL=http://bot-api:${TG_PORT:-8081}
+      - MGMT_PORT=${MGMT_PORT:-8080}
+    volumes:
+      - ./:/app
+      - mgmt-cache:/root/.cache
+    working_dir: /app
+    command: >
+      sh -c "pip install --quiet --no-cache-dir uv
+      && uv sync --no-dev --frozen
+      && uv run python -m telebotapi_server"
+    depends_on:
+      bot-api:
+        condition: service_started
+
+volumes:
+  bot-api-data:
+  mgmt-cache:
